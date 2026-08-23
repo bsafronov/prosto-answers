@@ -1,0 +1,120 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = 'Просто.Ответы',
+  description = 'Короткие полные ответы на конкретные вопросы.',
+} = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="description" content={description} />
+    <meta name="generator" content={Astro.generator} />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={`${import.meta.env.BASE_URL}favicon.svg`} type="image/svg+xml" />
+    <title>{title}</title>
+    <script is:inline>
+      (() => {
+        document.documentElement.classList.add('js');
+        const saved = localStorage.getItem('prosto-answers-theme');
+        const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light';
+      })();
+    </script>
+    <ClientRouter />
+  </head>
+  <body>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Переключить цветовую тему">
+      <span data-theme-label>Тема</span>
+    </button>
+    <slot />
+    <script>
+      import { animate } from 'motion/mini';
+
+      const preferenceKey = 'prosto-answers-theme';
+      const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let focusRouteHeading = false;
+
+      function resolvedTheme() {
+        const saved = localStorage.getItem(preferenceKey);
+        if (saved === 'light' || saved === 'dark') return saved;
+        return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+
+      function syncDiagramThemes(theme: string) {
+        for (const picture of document.querySelectorAll<HTMLPictureElement>('.answer-body picture')) {
+          const darkSource = picture.querySelector<HTMLSourceElement>('source');
+          const image = picture.querySelector<HTMLImageElement>('img');
+          if (!darkSource || !image) continue;
+          image.dataset.lightSource ??= image.src;
+          image.dataset.darkSource ??= darkSource.srcset;
+          darkSource.media = 'not all';
+          image.src = theme === 'dark' ? image.dataset.darkSource : image.dataset.lightSource;
+        }
+      }
+
+      function applyTheme(theme = resolvedTheme()) {
+        document.documentElement.dataset.theme = theme;
+        const label = document.querySelector<HTMLElement>('[data-theme-label]');
+        if (label) label.textContent = theme === 'dark' ? 'Тема: тёмная' : 'Тема: светлая';
+        syncDiagramThemes(theme);
+      }
+
+      function setupThemeControl() {
+        applyTheme();
+        const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+        if (!button || button.dataset.ready) return;
+        button.dataset.ready = 'true';
+        button.addEventListener('click', () => {
+          const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+          localStorage.setItem(preferenceKey, next);
+          applyTheme(next);
+        });
+      }
+
+      document.addEventListener('astro:before-swap', (event) => {
+        const incoming = event.newDocument;
+        incoming.documentElement.dataset.theme = resolvedTheme();
+        incoming.documentElement.classList.add('js');
+      });
+
+      document.addEventListener('astro:after-swap', () => {
+        focusRouteHeading = true;
+      });
+
+      document.addEventListener('astro:page-load', () => {
+        setupThemeControl();
+        const main = document.querySelector('main');
+        if (main && !reducedMotion() && typeof Element.prototype.animate === 'function') {
+          try {
+            animate(main, { opacity: [0.98, 1], transform: ['translateY(6px)', 'translateY(0)'] }, { duration: 0.2, ease: 'easeOut' });
+          } catch {
+            // Motion is progressive enhancement; page is already visible and usable.
+          }
+        }
+        if (focusRouteHeading) {
+          const heading = document.querySelector<HTMLElement>('main h1');
+          if (heading) {
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+          }
+          focusRouteHeading = false;
+        }
+      });
+
+      setupThemeControl();
+    </script>
+  </body>
+</html>

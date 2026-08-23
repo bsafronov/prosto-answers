@@ -1,0 +1,38 @@
+{
+  "name": "prosto-answers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "build": "pnpm validate:content && astro build",
+    "check": "astro check",
+    "dev": "astro dev",
+    "preview": "node scripts/preview.mjs",
+    "test": "pnpm test:acceptance",
+    "test:acceptance": "pnpm build && playwright test",
+    "test:update-snapshots": "pnpm build && playwright test --update-snapshots",
+    "validate:content": "node scripts/validate-content.mjs"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "7.0.7",
+    "@astrojs/markdown-remark": "7.2.4",
+    "@astrojs/sitemap": "3.7.3",
+    "astro": "7.2.4",
+    "mdast-util-to-string": "4.0.0",
+    "motion": "13.1.1",
+    "rehype-mermaid": "3.0.0",
+    "remark-mdx": "3.1.1",
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@astrojs/check": "0.9.10",
+    "@playwright/test": "1.62.1",
+    "gray-matter": "4.0.3",
+    "playwright": "1.62.1",
+    "prettier": "3.9.6",
+    "typescript": "6.0.3"
+  }
+}

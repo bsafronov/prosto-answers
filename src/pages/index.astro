@@ -1,0 +1,160 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { answerHref, getAnswers, readableAnswerText } from '../lib/answers';
+import { normalizeSearchText } from '../lib/search';
+
+const answers = await getAnswers();
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const searchDocuments = answers.map((answer) => ({
+  slug: answer.data.slug,
+  question: normalizeSearchText(answer.data.question),
+  body: normalizeSearchText(readableAnswerText(answer.body ?? '')),
+}));
+---
+
+<BaseLayout>
+  <main class="catalog-shell" data-search-root>
+    <section class="catalog-search" aria-labelledby="catalog-wordmark">
+      <a class="wordmark" id="catalog-wordmark" href={import.meta.env.BASE_URL}>Просто.Ответы</a>
+      <form class="search-form" role="search" action={import.meta.env.BASE_URL}>
+        <label class="sr-only" for="answer-search">Поиск по ответам</label>
+        <input
+          id="answer-search"
+          name="q"
+          type="search"
+          inputmode="search"
+          autocomplete="off"
+          placeholder="Найди свой вопрос"
+          data-search-input
+        />
+      </form>
+      <p class="result-status" role="status" aria-live="polite" aria-atomic="true" data-result-status></p>
+    </section>
+
+    <section class="catalog-results" aria-labelledby="all-answers-title">
+      <h1 class="sr-only" id="all-answers-title">Все ответы</h1>
+      <ul class="answer-list" aria-label="Все ответы" data-answer-list>
+        {answers.map((answer) => (
+          <li data-answer-item={answer.data.slug}>
+            <a class="answer-row" href={answerHref(answer.data.slug)}>
+              <span class="question-title">{answer.data.question}</span>
+              <time datetime={answer.data.createdAt}>
+                {dateFormatter.format(new Date(`${answer.data.createdAt}T00:00:00Z`))}
+              </time>
+            </a>
+          </li>
+        ))}
+      </ul>
+
+      <div class="empty-results" data-empty-results hidden>
+        <p class="empty-title">Ничего не найдено</p>
+        <p>Попробуй другую формулировку.</p>
+        <button type="button" data-clear-search>Очистить поиск</button>
+      </div>
+    </section>
+    <script is:inline id="search-documents" type="application/json" set:html={JSON.stringify(searchDocuments)} />
+  </main>
+
+  <script>
+    import { animate } from 'motion/mini';
+    import { normalizeSearchText } from '../lib/search';
+
+    let cleanup = () => {};
+
+    function setupCatalog() {
+      cleanup();
+      const root = document.querySelector<HTMLElement>('[data-search-root]');
+      const input = root?.querySelector<HTMLInputElement>('[data-search-input]');
+      const list = root?.querySelector<HTMLElement>('[data-answer-list]');
+      const data = document.querySelector<HTMLScriptElement>('#search-documents');
+      if (!root || !input || !list || !data) return;
+
+      const controller = new AbortController();
+      const { signal } = controller;
+      const documents = JSON.parse(data.textContent ?? '[]') as Array<{ slug: string; question: string; body: string }>;
+      const items = new Map(
+        Array.from(list.querySelectorAll<HTMLElement>('[data-answer-item]')).map((item) => [item.dataset.answerItem, item]),
+      );
+      const empty = root.querySelector<HTMLElement>('[data-empty-results]');
+      const status = root.querySelector<HTMLElement>('[data-result-status]');
+      const clear = root.querySelector<HTMLButtonElement>('[data-clear-search]');
+      let activeAnimations: Array<{ cancel: () => void }> = [];
+      let previousQuery = '';
+
+      const updateUrl = (query: string, mode: 'user' | 'push' | 'none') => {
+        if (mode === 'none') {
+          previousQuery = query;
+          return;
+        }
+        const url = new URL(location.href);
+        if (query) url.searchParams.set('q', query);
+        else url.searchParams.delete('q');
+        const crossesQueryBoundary = Boolean(normalizeSearchText(query)) !== Boolean(normalizeSearchText(previousQuery));
+        const method = mode === 'push' || crossesQueryBoundary ? 'pushState' : 'replaceState';
+        history[method]({ q: query }, '', url);
+        previousQuery = query;
+      };
+
+      const render = (rawQuery: string, historyMode: 'user' | 'push' | 'none' = 'none') => {
+        activeAnimations.forEach((animation) => animation.cancel());
+        activeAnimations = [];
+        const region = root.querySelector<HTMLElement>('.catalog-search');
+        const previousBounds = region?.getBoundingClientRect();
+        const query = normalizeSearchText(rawQuery);
+        input.value = rawQuery;
+        root.classList.toggle('is-querying', Boolean(query));
+
+        const questionMatches = documents.filter((document) => document.question.includes(query));
+        const bodyMatches = documents.filter((document) => !document.question.includes(query) && document.body.includes(query));
+        const matches = query ? [...questionMatches, ...bodyMatches] : documents;
+        const visible = new Set(matches.map((document) => document.slug));
+
+        for (const document of matches) {
+          const item = items.get(document.slug);
+          if (item) list.append(item);
+        }
+        for (const [slug, item] of items) item.hidden = !visible.has(slug ?? '');
+
+        if (empty) empty.hidden = matches.length !== 0;
+        if (status) status.textContent = query ? `Найдено ответов: ${matches.length}` : '';
+        updateUrl(rawQuery, historyMode);
+
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches && typeof Element.prototype.animate === 'function') {
+          const visibleItems = matches.map((document) => items.get(document.slug)).filter(Boolean) as HTMLElement[];
+          try {
+            if (region && previousBounds) {
+              const nextBounds = region.getBoundingClientRect();
+              const deltaX = previousBounds.left - nextBounds.left;
+              const deltaY = previousBounds.top - nextBounds.top;
+              activeAnimations.push(animate(region, { opacity: [0.94, 1], transform: [`translate(${deltaX}px, ${deltaY}px)`, 'translate(0, 0)'] }, { duration: 0.22, ease: 'easeOut' }));
+            }
+            if (visibleItems.length) activeAnimations.push(animate(visibleItems, { opacity: [0.9, 1], transform: ['translateY(5px)', 'translateY(0)'] }, { duration: 0.22, ease: 'easeOut' }));
+          } catch {
+            // Search state already converged; missing Motion must never block it.
+          }
+        }
+      };
+
+      const initialQuery = new URL(location.href).searchParams.get('q') ?? '';
+      render(initialQuery);
+
+      input.addEventListener('input', () => render(input.value, 'user'), { signal });
+      input.form?.addEventListener('submit', (event) => event.preventDefault(), { signal });
+      clear?.addEventListener('click', () => {
+        render('', 'push');
+        input.focus();
+      }, { signal });
+      window.addEventListener('popstate', () => render(new URL(location.href).searchParams.get('q') ?? '', 'none'), { signal });
+
+      cleanup = () => controller.abort();
+    }
+
+    document.addEventListener('astro:page-load', setupCatalog);
+    setupCatalog();
+  </script>
+</BaseLayout>

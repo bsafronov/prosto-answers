@@ -1,0 +1,95 @@
+---
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { answerHref, getAnswers, type AnswerEntry } from '../../lib/answers';
+
+export async function getStaticPaths() {
+  const answers = await getAnswers();
+  return answers.map((answer) => ({ params: { slug: answer.data.slug }, props: { answer, answers } }));
+}
+
+interface Props {
+  answer: AnswerEntry;
+  answers: AnswerEntry[];
+}
+
+const { answer, answers } = Astro.props;
+const { Content } = await render(answer);
+const bySlug = new Map(answers.map((entry) => [entry.data.slug, entry]));
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const formatDate = (date: string) => dateFormatter.format(new Date(`${date}T00:00:00Z`));
+---
+
+<BaseLayout title={`${answer.data.question} — Просто.Ответы`} description={answer.data.question}>
+  <header class="site-header">
+    <a class="wordmark wordmark-small" href={import.meta.env.BASE_URL}>Просто.Ответы</a>
+  </header>
+  <main class="answer-page">
+    <article>
+      <header class="answer-hero">
+        <h1>{answer.data.question}</h1>
+        <dl class="answer-dates">
+          <div>
+            <dt>Опубликовано:</dt>
+            <dd><time datetime={answer.data.createdAt}>{formatDate(answer.data.createdAt)}</time></dd>
+          </div>
+          {answer.data.revisedAt && (
+            <div>
+              <dt>Обновлено:</dt>
+              <dd><time datetime={answer.data.revisedAt}>{formatDate(answer.data.revisedAt)}</time></dd>
+            </div>
+          )}
+          {answer.data.freshness === 'time-sensitive' && answer.data.verifiedAt && (
+            <div>
+              <dt>Проверено:</dt>
+              <dd><time datetime={answer.data.verifiedAt}>{formatDate(answer.data.verifiedAt)}</time></dd>
+            </div>
+          )}
+        </dl>
+      </header>
+
+      <div class="answer-rule"></div>
+      <div class="answer-body">
+        <Content />
+      </div>
+
+      {answer.data.visuals.length > 0 && (
+        <section class="visual-descriptions" aria-labelledby="visual-descriptions-title">
+          <h2 id="visual-descriptions-title">Описание схем</h2>
+          {answer.data.visuals.map((visual) => (
+            <div>
+              <h3>{visual.title}</h3>
+              <p>{visual.description}</p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {answer.data.related.length > 0 && (
+        <nav class="related-answers" aria-labelledby="related-title">
+          <h2 id="related-title">Связанные ответы</h2>
+          <ul>
+            {answer.data.related.map((slug) => {
+              const related = bySlug.get(slug);
+              return related && <li><a href={answerHref(slug)}>{related.data.question}</a></li>;
+            })}
+          </ul>
+        </nav>
+      )}
+
+      {answer.data.sources.length > 0 && (
+        <section class="source-links" aria-labelledby="sources-title">
+          <h2 id="sources-title">Источники</h2>
+          <ul>
+            {answer.data.sources.map((source) => <li><a href={source.url}>{source.title}</a></li>)}
+          </ul>
+        </section>
+      )}
+    </article>
+  </main>
+</BaseLayout>
