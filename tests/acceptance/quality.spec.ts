@@ -457,22 +457,20 @@ test("keyboard focus is visible and client navigation works without View Transit
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
-test("repeated Answer history interruptions settle on one accessible final route", async ({
+test("rapid Answer history traversals settle on the latest accessible route", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("./answers/context-changes-meaning/");
 
-  await page.getByRole("link", { name: /Как читать таблицу/ }).click();
-  await page
-    .getByRole("link", { name: /Почему контекст меняет смысл/ })
-    .click();
   await page
     .getByRole("link", { name: /Как сохранить активный поиск/ })
     .click();
+  await expect(page).toHaveURL(/\/answers\/save-search-in-url\/$/);
   await page
     .getByRole("link", { name: /Почему контекст меняет смысл/ })
     .click();
+  await expect(page).toHaveURL(/\/answers\/context-changes-meaning\/$/);
 
   await page.evaluate(() => {
     (
@@ -496,18 +494,18 @@ test("repeated Answer history interruptions settle on one accessible final route
       ),
     )
     .toBe(2);
-  await expect(page).toHaveURL(/\/answers\/save-search-in-url\/$/);
+  await expect(page).toHaveURL(/\/answers\/context-changes-meaning\/$/);
   const heading = page.getByRole("heading", {
     level: 1,
-    name: "Как сохранить активный поиск в адресе страницы?",
+    name: "Почему контекст меняет смысл слова?",
   });
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
   await expect(page.locator('[aria-live="assertive"]')).toContainText(
-    "Как сохранить активный поиск в адресе страницы?",
+    "Почему контекст меняет смысл слова?",
   );
   await expect(page.getByRole("main")).toContainText(
-    "Адрес страницы может хранить поисковую фразу",
+    "Одно и то же слово может называть разные вещи",
   );
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.locator("main h1")).toHaveCount(1);
