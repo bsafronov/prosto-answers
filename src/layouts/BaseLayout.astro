@@ -28,7 +28,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <script is:inline>
       (() => {
         document.documentElement.classList.add('js');
-        const saved = localStorage.getItem('prosto-answers-theme');
+        let saved = null;
+        try {
+          saved = localStorage.getItem('prosto-answers-theme');
+        } catch {
+          // The system theme remains available when storage is unavailable.
+        }
         const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light';
       })();
@@ -36,21 +41,47 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <ClientRouter />
   </head>
   <body>
-    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Переключить цветовую тему">
-      <span data-theme-label>Тема</span>
-    </button>
+    <aside aria-label="Настройки отображения">
+      <fieldset class="theme-control" data-theme-control>
+        <legend>Тема</legend>
+        <label>
+          <input type="radio" name="theme" value="system" />
+          <span>Системная</span>
+        </label>
+        <label>
+          <input type="radio" name="theme" value="light" />
+          <span>Светлая</span>
+        </label>
+        <label>
+          <input type="radio" name="theme" value="dark" />
+          <span>Тёмная</span>
+        </label>
+      </fieldset>
+    </aside>
     <slot />
     <script>
       import { animate } from 'motion/mini';
 
       const preferenceKey = 'prosto-answers-theme';
+      type Theme = 'light' | 'dark';
+      type ThemePreference = Theme | 'system';
+      const systemTheme = matchMedia('(prefers-color-scheme: dark)');
       const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
       let focusRouteHeading = false;
 
-      function resolvedTheme() {
-        const saved = localStorage.getItem(preferenceKey);
-        if (saved === 'light' || saved === 'dark') return saved;
-        return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      function savedPreference(): ThemePreference {
+        try {
+          const saved = localStorage.getItem(preferenceKey);
+          if (saved === 'light' || saved === 'dark') return saved;
+        } catch {
+          // Storage can be disabled without making the site unreadable.
+        }
+        return 'system';
+      }
+
+      function resolvedTheme(preference = savedPreference()): Theme {
+        if (preference === 'light' || preference === 'dark') return preference;
+        return systemTheme.matches ? 'dark' : 'light';
       }
 
       function syncDiagramThemes(theme: string) {
@@ -65,28 +96,45 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         }
       }
 
-      function applyTheme(theme = resolvedTheme()) {
+      function applyTheme(preference = savedPreference()) {
+        const theme = resolvedTheme(preference);
         document.documentElement.dataset.theme = theme;
-        const label = document.querySelector<HTMLElement>('[data-theme-label]');
-        if (label) label.textContent = theme === 'dark' ? 'Тема: тёмная' : 'Тема: светлая';
+        document.documentElement.dataset.themePreference = preference;
+        const choice = document.querySelector<HTMLInputElement>(
+          `[data-theme-control] input[value="${preference}"]`,
+        );
+        if (choice) choice.checked = true;
         syncDiagramThemes(theme);
       }
 
       function setupThemeControl() {
         applyTheme();
-        const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
-        if (!button || button.dataset.ready) return;
-        button.dataset.ready = 'true';
-        button.addEventListener('click', () => {
-          const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-          localStorage.setItem(preferenceKey, next);
-          applyTheme(next);
+        const control = document.querySelector<HTMLFieldSetElement>('[data-theme-control]');
+        if (!control || control.dataset.ready) return;
+        control.dataset.ready = 'true';
+        control.addEventListener('change', (event) => {
+          const input = event.target as HTMLInputElement;
+          if (!input.matches('input[name="theme"]')) return;
+          const preference = input.value as ThemePreference;
+          try {
+            if (preference === 'system') localStorage.removeItem(preferenceKey);
+            else localStorage.setItem(preferenceKey, preference);
+          } catch {
+            // Apply the choice for this page even if it cannot be persisted.
+          }
+          applyTheme(preference);
         });
       }
 
+      systemTheme.addEventListener('change', () => {
+        if (savedPreference() === 'system') applyTheme('system');
+      });
+
       document.addEventListener('astro:before-swap', (event) => {
         const incoming = event.newDocument;
-        incoming.documentElement.dataset.theme = resolvedTheme();
+        const preference = savedPreference();
+        incoming.documentElement.dataset.theme = resolvedTheme(preference);
+        incoming.documentElement.dataset.themePreference = preference;
         incoming.documentElement.classList.add('js');
       });
 

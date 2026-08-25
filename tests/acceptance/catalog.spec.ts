@@ -59,16 +59,21 @@ test("keyboard activation opens stable static Answer route", async ({
   await expect(page.getByRole("main")).toContainText("Одно и то же слово");
 });
 
-test("catalog and Answer remain readable without JavaScript", async ({
+test("catalog and Answer remain system-aligned and readable without JavaScript", async ({
   browser,
-}) => {
+}, testInfo) => {
+  const colorScheme = testInfo.project.name === "mobile" ? "dark" : "light";
   const context = await browser.newContext({
     javaScriptEnabled: false,
     locale: "ru-RU",
+    colorScheme,
   });
   const page = await context.newPage();
 
   await page.goto("./");
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+  await expect(page.locator("[data-theme-control]")).toBeHidden();
   await expect(
     page.getByRole("list", { name: "Все ответы" }).getByRole("link"),
   ).toHaveCount(3);

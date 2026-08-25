@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:4321/prosto-answers/";
+const port = process.env.TEST_PORT ?? "4321";
+const baseURL = `http://127.0.0.1:${port}/prosto-answers/`;
 
 export default defineConfig({
   testDir: "./tests/acceptance",
