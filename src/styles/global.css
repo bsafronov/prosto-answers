@@ -329,6 +329,7 @@ input {
 .answer-rule {
   width: min(100%, 42rem);
   height: 1px;
+  border: 0;
   margin: clamp(2.5rem, 7vh, 4rem) auto clamp(2.5rem, 7vh, 4rem);
   background: var(--rule);
 }

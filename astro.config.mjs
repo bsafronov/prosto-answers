@@ -26,6 +26,7 @@ const contentPlugins = [
 ];
 
 export default defineConfig({
+  output: "static",
   site: "https://bsafronov.github.io",
   base: "/prosto-answers",
   trailingSlash: "always",

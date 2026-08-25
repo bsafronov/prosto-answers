@@ -1,5 +1,31 @@
 import { expect, test } from "@playwright/test";
 
+test("direct Answer link keeps Pages base path, canonical URL, and assets", async ({
+  page,
+}) => {
+  const response = await page.goto("./answers/context-changes-meaning/");
+
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Почему контекст меняет смысл слова?",
+  );
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://bsafronov.github.io/prosto-answers/answers/context-changes-meaning/",
+  );
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "/prosto-answers/favicon.svg",
+  );
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
+});
+
 test("Answer Page distinguishes creation, revision, and freshness metadata", async ({
   page,
 }) => {
