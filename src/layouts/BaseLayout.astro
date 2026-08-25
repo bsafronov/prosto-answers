@@ -1,5 +1,6 @@
 ---
 import { ClientRouter } from 'astro:transitions';
+import { themeBootstrapSource } from '../scripts/theme-bootstrap.js';
 import '../styles/global.css';
 
 interface Props {
@@ -25,44 +26,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={`${import.meta.env.BASE_URL}favicon.svg`} type="image/svg+xml" />
     <title>{title}</title>
-    <script is:inline>
-      (() => {
-        document.documentElement.classList.add('js');
-        let saved = null;
-        try {
-          saved = localStorage.getItem('prosto-answers-theme');
-        } catch {
-          // The system theme remains available when storage is unavailable.
-        }
-        const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
-        const theme = saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light';
-        document.documentElement.dataset.theme = theme;
-
-        // Run before first paint so an explicit preference never displays the
-        // opposite Mermaid source while the bundled client module loads.
-        const syncDiagram = (picture) => {
-          const darkSource = picture.querySelector('source');
-          const image = picture.querySelector('img');
-          if (!darkSource || !image) return;
-          image.dataset.lightSource ||= image.getAttribute('src');
-          image.dataset.darkSource ||= darkSource.getAttribute('srcset');
-          darkSource.media = 'not all';
-          image.setAttribute('src', theme === 'dark' ? image.dataset.darkSource : image.dataset.lightSource);
-          picture.dataset.themeReady = theme;
-        };
-        const observer = new MutationObserver((records) => {
-          for (const record of records) {
-            for (const node of record.addedNodes) {
-              if (!(node instanceof Element)) continue;
-              if (node.matches('.answer-body picture')) syncDiagram(node);
-              for (const picture of node.querySelectorAll('.answer-body picture')) syncDiagram(picture);
-            }
-          }
-        });
-        observer.observe(document.documentElement, { childList: true, subtree: true });
-        addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
-      })();
-    </script>
+    <script is:inline set:html={themeBootstrapSource}></script>
     <ClientRouter />
   </head>
   <body>

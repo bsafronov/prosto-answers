@@ -62,40 +62,38 @@ function parseDate(answer, field) {
   return new Date(`${value}T00:00:00Z`);
 }
 
-function countMermaidDiagrams(tree) {
-  let count = 0;
+function findMermaidDiagrams(tree) {
+  const diagrams = [];
   const visit = (node) => {
     if (node?.type === "code" && node.lang?.toLowerCase() === "mermaid")
-      count++;
+      diagrams.push(node);
     for (const child of node?.children ?? []) visit(child);
   };
   visit(tree);
-  return count;
+  return diagrams;
 }
 
-function countAccessibleTables(tree, source) {
-  let astTables = 0;
-  const visit = (node) => {
-    if (node?.type === "table") astTables++;
-    for (const child of node?.children ?? []) visit(child);
-  };
-  visit(tree);
-  if (astTables) return astTables;
-
+function hasAssociatedTable(source, diagram) {
   const lines = source.split(/\r?\n/);
-  const markdownTables = lines.filter((line, index) => {
-    if (index === 0 || index === lines.length - 1) return false;
-    const separator = line.trim();
-    return (
-      /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(separator) &&
-      lines[index - 1].includes("|") &&
-      lines[index + 1].includes("|")
+  let index = (diagram.position?.start.line ?? 1) - 2;
+  while (index >= 0 && !lines[index].trim()) index--;
+  if (index < 0) return false;
+
+  if (/<\/table>\s*$/i.test(lines[index])) {
+    const html = lines.slice(0, index + 1).join("\n");
+    const tableStart = html.lastIndexOf("<table");
+    return tableStart >= 0 && /<th(?:\s|>)/i.test(html.slice(tableStart));
+  }
+
+  const tableEnd = index;
+  while (index >= 0 && lines[index].includes("|")) index--;
+  const tableLines = lines.slice(index + 1, tableEnd + 1);
+  if (tableLines.length < 3) return false;
+  return tableLines
+    .slice(1, -1)
+    .some((line) =>
+      /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line),
     );
-  }).length;
-  const htmlTables =
-    source.match(/<table(?:\s|>)[\s\S]*?<th(?:\s|>)[\s\S]*?<\/table>/gi)
-      ?.length ?? 0;
-  return markdownTables + htmlTables;
 }
 
 for (const answer of answers) {
@@ -132,6 +130,11 @@ for (const answer of answers) {
   const reviewBy = parseDate(answer, "reviewBy");
   if (createdAt && revisedAt && revisedAt < createdAt)
     fail(answer, "revisedAt must be no earlier than createdAt");
+  const latestContentDate = revisedAt ?? createdAt;
+  if (latestContentDate && verifiedAt && verifiedAt < latestContentDate)
+    fail(answer, "verifiedAt must be no earlier than the latest content date");
+  if (verifiedAt && reviewBy && reviewBy < verifiedAt)
+    fail(answer, "reviewBy must be no earlier than verifiedAt");
   if (!isFactualRisk(answer.factualRisk))
     fail(answer, "factualRisk must be standard or high");
   if (answer.sources !== undefined && !Array.isArray(answer.sources))
@@ -157,28 +160,19 @@ for (const answer of answers) {
   if (needsFreshnessSchedule(answer.freshness)) {
     if (!answer.verifiedAt || !answer.reviewBy)
       fail(answer, "time-sensitive Answer requires verifiedAt and reviewBy");
-    const latestContentDate = revisedAt ?? createdAt;
-    if (latestContentDate && verifiedAt && verifiedAt < latestContentDate)
-      fail(
-        answer,
-        "verifiedAt must be no earlier than the latest content date",
-      );
-    if (verifiedAt && reviewBy && reviewBy < verifiedAt)
-      fail(answer, "reviewBy must be no earlier than verifiedAt");
   }
 
-  const mermaidCount = bodyTree ? countMermaidDiagrams(bodyTree) : 0;
-  const tableCount = bodyTree
-    ? countAccessibleTables(bodyTree, answer.source)
-    : 0;
+  const mermaidDiagrams = bodyTree ? findMermaidDiagrams(bodyTree) : [];
   if (answer.visuals !== undefined && !Array.isArray(answer.visuals))
     fail(answer, "visuals must be a list of Explanatory Visual metadata");
   const visuals = Array.isArray(answer.visuals) ? answer.visuals : [];
-  if (mermaidCount > visuals.length + tableCount)
-    fail(
-      answer,
-      "each Mermaid Explanatory Visual requires visuals metadata or an accessible table alternative",
-    );
+  for (const [index, diagram] of mermaidDiagrams.entries()) {
+    if (!visuals[index] && !hasAssociatedTable(answer.source, diagram))
+      fail(
+        answer,
+        `Mermaid diagram ${index + 1} requires matching visuals metadata or an immediately preceding accessible table`,
+      );
+  }
   for (const visual of visuals) {
     if (!hasText(visual.title) || !hasText(visual.description))
       fail(

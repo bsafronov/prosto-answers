@@ -32,6 +32,19 @@ test("an accessible table can replace Mermaid visual metadata", async () => {
   });
 });
 
+test("stable optional verification dates still obey chronology", async () => {
+  try {
+    await validate("invalid-stable-chronology");
+    throw new Error("Expected stable chronology validation to fail");
+  } catch (error) {
+    const stderr = String((error as { stderr: string }).stderr);
+    expect(stderr).toContain(
+      "verifiedAt must be no earlier than the latest content date",
+    );
+    expect(stderr).toContain("reviewBy must be no earlier than verifiedAt");
+  }
+});
+
 const invalidPublications = [
   ["duplicate-slug", 'duplicate slug "duplicate"'],
   ["unresolved-related", 'Related Answer "missing-answer" does not resolve'],
@@ -52,11 +65,15 @@ const invalidPublications = [
   ],
   [
     "missing-visual-metadata",
-    "each Mermaid Explanatory Visual requires visuals metadata or an accessible table alternative",
+    "Mermaid diagram 1 requires matching visuals metadata or an immediately preceding accessible table",
   ],
   [
     "invalid-table-alternative",
-    "each Mermaid Explanatory Visual requires visuals metadata or an accessible table alternative",
+    "Mermaid diagram 1 requires matching visuals metadata or an immediately preceding accessible table",
+  ],
+  [
+    "partially-associated-diagrams",
+    "Mermaid diagram 2 requires matching visuals metadata or an immediately preceding accessible table",
   ],
   [
     "missing-visual-description",

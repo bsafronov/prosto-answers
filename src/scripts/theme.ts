@@ -1,54 +1,26 @@
 type Theme = "light" | "dark";
 type ThemePreference = Theme | "system";
 
-const preferenceKey = "prosto-answers-theme";
-const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+interface ThemeCore {
+  preferenceKey: string;
+  systemTheme: MediaQueryList;
+  savedPreference: () => ThemePreference;
+  applyDocumentTheme: (
+    target: Document,
+    preference?: ThemePreference,
+  ) => { preference: ThemePreference; theme: Theme };
+}
+
+const core = (window as typeof window & { __prostoTheme: ThemeCore })
+  .__prostoTheme;
 let initialized = false;
 
-function savedPreference(): ThemePreference {
-  try {
-    const saved = localStorage.getItem(preferenceKey);
-    if (saved === "light" || saved === "dark") return saved;
-  } catch {
-    // Storage can be disabled without making the site unreadable.
-  }
-  return "system";
-}
-
-function resolvedTheme(preference = savedPreference()): Theme {
-  if (preference === "light" || preference === "dark") return preference;
-  return systemTheme.matches ? "dark" : "light";
-}
-
-export function syncDiagramThemes(root: ParentNode, theme: Theme) {
-  for (const picture of root.querySelectorAll<HTMLPictureElement>(
-    ".answer-body picture",
-  )) {
-    const darkSource = picture.querySelector<HTMLSourceElement>("source");
-    const image = picture.querySelector<HTMLImageElement>("img");
-    if (!darkSource || !image) continue;
-    image.dataset.lightSource ??= image.getAttribute("src") ?? image.src;
-    image.dataset.darkSource ??=
-      darkSource.getAttribute("srcset") ?? darkSource.srcset;
-    darkSource.media = "not all";
-    image.setAttribute(
-      "src",
-      theme === "dark" ? image.dataset.darkSource : image.dataset.lightSource,
-    );
-    picture.dataset.themeReady = theme;
-  }
-}
-
-function applyTheme(preference = savedPreference(), target = document) {
-  const theme = resolvedTheme(preference);
-  target.documentElement.dataset.theme = theme;
-  target.documentElement.dataset.themePreference = preference;
-  target.documentElement.classList.add("js");
+function applyTheme(preference = core.savedPreference(), target = document) {
+  core.applyDocumentTheme(target, preference);
   const choice = target.querySelector<HTMLInputElement>(
     `[data-theme-control] input[value="${preference}"]`,
   );
   if (choice) choice.checked = true;
-  syncDiagramThemes(target, theme);
 }
 
 function setupThemeControl() {
@@ -63,8 +35,8 @@ function setupThemeControl() {
     if (!input.matches('input[name="theme"]')) return;
     const preference = input.value as ThemePreference;
     try {
-      if (preference === "system") localStorage.removeItem(preferenceKey);
-      else localStorage.setItem(preferenceKey, preference);
+      if (preference === "system") localStorage.removeItem(core.preferenceKey);
+      else localStorage.setItem(core.preferenceKey, preference);
     } catch {
       // Apply choice for current page even when it cannot be persisted.
     }
@@ -75,11 +47,11 @@ function setupThemeControl() {
 export function setupTheme() {
   if (initialized) return;
   initialized = true;
-  systemTheme.addEventListener("change", () => {
-    if (savedPreference() === "system") applyTheme("system");
+  core.systemTheme.addEventListener("change", () => {
+    if (core.savedPreference() === "system") applyTheme("system");
   });
   document.addEventListener("astro:before-swap", (event) => {
-    applyTheme(savedPreference(), event.newDocument);
+    applyTheme(core.savedPreference(), event.newDocument);
   });
   document.addEventListener("astro:page-load", setupThemeControl);
   setupThemeControl();
