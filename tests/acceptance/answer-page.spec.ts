@@ -176,7 +176,22 @@ test("Answer Page renders prose, locally scrollable content, Mermaid, and Relate
       (element) => element.scrollWidth > element.clientWidth,
     ),
   ).toBe(true);
-  await expect(page.locator(".answer-body picture img")).toHaveCount(1);
+  const staticDiagram = page.locator(".answer-body picture img");
+  await expect(staticDiagram).toHaveCount(1);
+  await expect(staticDiagram).toHaveAttribute(
+    "alt",
+    "Схема. Текстовое описание приведено после ответа.",
+  );
+  await expect(staticDiagram).toHaveAttribute("src", /^data:image\/svg\+xml/);
+  await expect(
+    page.getByRole("img", {
+      name: "Схема. Текстовое описание приведено после ответа.",
+    }),
+  ).toBeVisible();
+  await expect(page.locator('script[src*="mermaid"]')).toHaveCount(0);
+  expect(
+    await page.locator("script:not([src])").allTextContents(),
+  ).not.toContainEqual(expect.stringMatching(/mermaid\.(?:initialize|run)/));
   await expect(
     page.getByRole("heading", { name: "Описание схем" }),
   ).toBeVisible();
