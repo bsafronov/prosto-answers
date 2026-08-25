@@ -171,6 +171,22 @@ test("rapid search changes converge and reduced motion creates no spatial animat
       ),
     )
     .toBe(0);
+  expect(
+    await page.evaluate(
+      () =>
+        document.getAnimations().filter((animation) => {
+          if (!(animation.effect instanceof KeyframeEffect)) return false;
+          const target = animation.effect.target;
+          return (
+            target instanceof Element &&
+            target.matches("main, .catalog-search, [data-answer-item]") &&
+            animation.effect
+              .getKeyframes()
+              .some((frame) => frame.transform && frame.transform !== "none")
+          );
+        }).length,
+    ),
+  ).toBe(0);
 });
 
 test("search state travels smoothly between centered and compact positions", async ({

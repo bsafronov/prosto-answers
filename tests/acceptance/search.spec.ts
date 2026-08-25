@@ -80,3 +80,71 @@ test("search preserves newest-first order within groups and indexes tables and c
   await expect(results).toHaveCount(1);
   await expect(results).toContainText("Как читать таблицу");
 });
+
+test("shared query survives reload and browser history in both directions", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const search = page.getByRole("searchbox", { name: "Поиск по ответам" });
+  const results = page
+    .getByRole("list", { name: "Все ответы" })
+    .getByRole("link");
+
+  await search.fill("контекст");
+  await search.fill("Январь");
+  await page.reload();
+  await expect(search).toHaveValue("Январь");
+  await expect(results).toHaveCount(1);
+  await expect(results).toContainText("Как читать таблицу");
+
+  await search.fill("");
+  await expect(page).toHaveURL(/\/prosto-answers\/$/);
+  await page.goBack();
+  await expect(search).toHaveValue("Январь");
+  await expect(results).toHaveCount(1);
+  await page.goBack();
+  await expect(search).toHaveValue("");
+  await expect(results).toHaveCount(3);
+  await page.goForward();
+  await expect(search).toHaveValue("Январь");
+  await expect(results).toHaveCount(1);
+});
+
+test("result announcements preserve search focus and whitespace clears URL state", async ({
+  page,
+}) => {
+  await page.goto("./?q=%D0%9A%D0%9E%D0%9D%D0%A2%D0%95%D0%9A%D0%A1%D0%A2");
+  const search = page.getByRole("searchbox", { name: "Поиск по ответам" });
+  await search.focus();
+  await search.fill("нетрезультата");
+
+  await expect(search).toBeFocused();
+  await expect(page.getByRole("status")).toHaveText("Найдено ответов: 0");
+
+  await search.fill("   ");
+  await expect(search).toBeFocused();
+  await expect(page).toHaveURL(/\/prosto-answers\/$/);
+  await expect(page.locator("[data-search-root]")).not.toHaveClass(
+    /is-querying/,
+  );
+});
+
+test("queried and empty states remain inside the mobile viewport", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile");
+  await page.goto("./?q=контекст");
+
+  await expect(page.locator("[data-search-root]")).toHaveClass(/is-querying/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
+
+  await page.getByRole("searchbox").fill("нетрезультата");
+  await expect(
+    page.getByRole("button", { name: "Очистить поиск" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  );
+});

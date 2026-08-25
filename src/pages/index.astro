@@ -92,11 +92,11 @@ const searchDocuments = answers.map((answer) => ({
           return;
         }
         const url = new URL(location.href);
-        if (query) url.searchParams.set('q', query);
+        if (normalizeSearchText(query)) url.searchParams.set('q', query);
         else url.searchParams.delete('q');
         const crossesQueryBoundary = Boolean(normalizeSearchText(query)) !== Boolean(normalizeSearchText(previousQuery));
         const method = mode === 'push' || crossesQueryBoundary ? 'pushState' : 'replaceState';
-        history[method]({ q: query }, '', url);
+        history[method]({ ...history.state, q: query }, '', url);
         previousQuery = query;
       };
 
