@@ -68,6 +68,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       const systemTheme = matchMedia('(prefers-color-scheme: dark)');
       const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
       let focusRouteHeading = false;
+      let routeAnimation: { cancel: () => void } | undefined;
+
+      function cancelRouteAnimation() {
+        routeAnimation?.cancel();
+        routeAnimation = undefined;
+      }
 
       function savedPreference(): ThemePreference {
         try {
@@ -131,6 +137,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       });
 
       document.addEventListener('astro:before-swap', (event) => {
+        cancelRouteAnimation();
         const incoming = event.newDocument;
         const preference = savedPreference();
         incoming.documentElement.dataset.theme = resolvedTheme(preference);
@@ -143,12 +150,20 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       });
 
       document.addEventListener('astro:page-load', () => {
+        cancelRouteAnimation();
         setupThemeControl();
         const main = document.querySelector('main');
         if (main && !reducedMotion() && typeof Element.prototype.animate === 'function') {
           try {
-            animate(main, { opacity: [0.98, 1], transform: ['translateY(6px)', 'translateY(0)'] }, { duration: 0.2, ease: 'easeOut' });
+            routeAnimation = animate(
+              main,
+              { opacity: [0.98, 1], transform: ['translateY(6px)', 'translateY(0)'] },
+              { duration: 0.2, ease: 'easeOut' },
+            );
           } catch {
+            cancelRouteAnimation();
+            main.style.removeProperty('opacity');
+            main.style.removeProperty('transform');
             // Motion is progressive enhancement; page is already visible and usable.
           }
         }

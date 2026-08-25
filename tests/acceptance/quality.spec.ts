@@ -189,6 +189,44 @@ test("rapid search changes converge and reduced motion creates no spatial animat
   ).toBe(0);
 });
 
+test("interrupted result motion settles on the latest searchable state", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("./");
+  const search = page.getByRole("searchbox", { name: "Поиск по ответам" });
+  const results = page
+    .getByRole("list", { name: "Все ответы" })
+    .getByRole("link");
+
+  await search.pressSequentially("контекст", { delay: 8 });
+  await search.fill("нетрезультата");
+  await search.fill("Январь");
+
+  await expect(results).toHaveCount(1);
+  await expect(results).toHaveText(/Как читать таблицу/);
+  await expect(page.getByRole("status")).toHaveText("Найдено ответов: 1");
+  await expect(page).toHaveURL(/\?q=%D0%AF%D0%BD%D0%B2%D0%B0%D1%80%D1%8C$/);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation.playState === "running").length,
+      ),
+    )
+    .toBe(0);
+  expect(
+    await page.evaluate(() =>
+      Array.from(document.querySelectorAll("main *")).some((element) => {
+        const style = getComputedStyle(element);
+        return style.visibility === "hidden" || style.pointerEvents === "none";
+      }),
+    ),
+  ).toBe(false);
+});
+
 test("search state travels smoothly between centered and compact positions", async ({
   page,
 }) => {
@@ -247,6 +285,57 @@ test("search remains usable when animation capability is unavailable", async ({
     page.getByRole("list", { name: "Все ответы" }).getByRole("link"),
   ).toHaveCount(2);
   expect(errors).toEqual([]);
+});
+
+test("animation failure cannot strand search content off-screen", async ({
+  page,
+}) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.goto("./");
+  await page.evaluate(() => {
+    Element.prototype.animate = function () {
+      (this as HTMLElement).style.opacity = "0";
+      (this as HTMLElement).style.transform = "translateY(100px)";
+      throw new Error("animation unavailable");
+    };
+  });
+
+  await page.getByRole("searchbox").fill("контекст");
+
+  const results = page
+    .getByRole("list", { name: "Все ответы" })
+    .getByRole("link");
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toContainText("Почему контекст меняет смысл");
+  await expect(page.getByRole("main")).not.toHaveCSS("opacity", "0");
+  expect(
+    await page.evaluate(() =>
+      Array.from(document.querySelectorAll("[data-answer-item]"))
+        .filter((item) => !item.hasAttribute("hidden"))
+        .some((item) => getComputedStyle(item).opacity === "0"),
+    ),
+  ).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("static routes remain complete when client scripts fail to load", async ({
+  page,
+}) => {
+  await page.route("**/_astro/*.js", (route) => route.abort("failed"));
+  await page.goto("./");
+
+  const answer = page.getByRole("link", {
+    name: /Почему контекст меняет смысл/,
+  });
+  await expect(answer).toBeVisible();
+  await answer.click();
+
+  await expect(page).toHaveURL(/\/answers\/context-changes-meaning\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Почему контекст меняет смысл слова?",
+  );
+  await expect(page.getByRole("main")).toContainText("Одно и то же слово");
 });
 
 test("production UI keeps accepted quiet vocabulary and responsive wrapping", async ({
