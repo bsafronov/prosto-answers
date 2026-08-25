@@ -35,7 +35,32 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
           // The system theme remains available when storage is unavailable.
         }
         const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
-        document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light';
+        const theme = saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+
+        // Run before first paint so an explicit preference never displays the
+        // opposite Mermaid source while the bundled client module loads.
+        const syncDiagram = (picture) => {
+          const darkSource = picture.querySelector('source');
+          const image = picture.querySelector('img');
+          if (!darkSource || !image) return;
+          image.dataset.lightSource ||= image.getAttribute('src');
+          image.dataset.darkSource ||= darkSource.getAttribute('srcset');
+          darkSource.media = 'not all';
+          image.setAttribute('src', theme === 'dark' ? image.dataset.darkSource : image.dataset.lightSource);
+          picture.dataset.themeReady = theme;
+        };
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof Element)) continue;
+              if (node.matches('.answer-body picture')) syncDiagram(node);
+              for (const picture of node.querySelectorAll('.answer-body picture')) syncDiagram(picture);
+            }
+          }
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
       })();
     </script>
     <ClientRouter />
@@ -60,124 +85,11 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     </aside>
     <slot />
     <script>
-      import { animate } from 'motion/mini';
+      import { setupRouteLifecycle } from '../scripts/route-lifecycle';
+      import { setupTheme } from '../scripts/theme';
 
-      const preferenceKey = 'prosto-answers-theme';
-      type Theme = 'light' | 'dark';
-      type ThemePreference = Theme | 'system';
-      const systemTheme = matchMedia('(prefers-color-scheme: dark)');
-      const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let focusRouteHeading = false;
-      let routeAnimation: { cancel: () => void } | undefined;
-
-      function cancelRouteAnimation() {
-        routeAnimation?.cancel();
-        routeAnimation = undefined;
-      }
-
-      function savedPreference(): ThemePreference {
-        try {
-          const saved = localStorage.getItem(preferenceKey);
-          if (saved === 'light' || saved === 'dark') return saved;
-        } catch {
-          // Storage can be disabled without making the site unreadable.
-        }
-        return 'system';
-      }
-
-      function resolvedTheme(preference = savedPreference()): Theme {
-        if (preference === 'light' || preference === 'dark') return preference;
-        return systemTheme.matches ? 'dark' : 'light';
-      }
-
-      function syncDiagramThemes(theme: string) {
-        for (const picture of document.querySelectorAll<HTMLPictureElement>('.answer-body picture')) {
-          const darkSource = picture.querySelector<HTMLSourceElement>('source');
-          const image = picture.querySelector<HTMLImageElement>('img');
-          if (!darkSource || !image) continue;
-          image.dataset.lightSource ??= image.src;
-          image.dataset.darkSource ??= darkSource.srcset;
-          darkSource.media = 'not all';
-          image.src = theme === 'dark' ? image.dataset.darkSource : image.dataset.lightSource;
-        }
-      }
-
-      function applyTheme(preference = savedPreference()) {
-        const theme = resolvedTheme(preference);
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.dataset.themePreference = preference;
-        const choice = document.querySelector<HTMLInputElement>(
-          `[data-theme-control] input[value="${preference}"]`,
-        );
-        if (choice) choice.checked = true;
-        syncDiagramThemes(theme);
-      }
-
-      function setupThemeControl() {
-        applyTheme();
-        const control = document.querySelector<HTMLFieldSetElement>('[data-theme-control]');
-        if (!control || control.dataset.ready) return;
-        control.dataset.ready = 'true';
-        control.addEventListener('change', (event) => {
-          const input = event.target as HTMLInputElement;
-          if (!input.matches('input[name="theme"]')) return;
-          const preference = input.value as ThemePreference;
-          try {
-            if (preference === 'system') localStorage.removeItem(preferenceKey);
-            else localStorage.setItem(preferenceKey, preference);
-          } catch {
-            // Apply the choice for this page even if it cannot be persisted.
-          }
-          applyTheme(preference);
-        });
-      }
-
-      systemTheme.addEventListener('change', () => {
-        if (savedPreference() === 'system') applyTheme('system');
-      });
-
-      document.addEventListener('astro:before-swap', (event) => {
-        cancelRouteAnimation();
-        const incoming = event.newDocument;
-        const preference = savedPreference();
-        incoming.documentElement.dataset.theme = resolvedTheme(preference);
-        incoming.documentElement.dataset.themePreference = preference;
-        incoming.documentElement.classList.add('js');
-      });
-
-      document.addEventListener('astro:after-swap', () => {
-        focusRouteHeading = true;
-      });
-
-      document.addEventListener('astro:page-load', () => {
-        cancelRouteAnimation();
-        setupThemeControl();
-        const main = document.querySelector('main');
-        if (main && !reducedMotion() && typeof Element.prototype.animate === 'function') {
-          try {
-            routeAnimation = animate(
-              main,
-              { opacity: [0.98, 1], transform: ['translateY(6px)', 'translateY(0)'] },
-              { duration: 0.2, ease: 'easeOut' },
-            );
-          } catch {
-            cancelRouteAnimation();
-            main.style.removeProperty('opacity');
-            main.style.removeProperty('transform');
-            // Motion is progressive enhancement; page is already visible and usable.
-          }
-        }
-        if (focusRouteHeading) {
-          const heading = document.querySelector<HTMLElement>('main h1');
-          if (heading) {
-            heading.tabIndex = -1;
-            heading.focus({ preventScroll: true });
-          }
-          focusRouteHeading = false;
-        }
-      });
-
-      setupThemeControl();
+      setupTheme();
+      setupRouteLifecycle();
     </script>
   </body>
 </html>

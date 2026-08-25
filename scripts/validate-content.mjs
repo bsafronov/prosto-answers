@@ -5,6 +5,15 @@ import { toString } from "mdast-util-to-string";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import {
+  hasText,
+  isFactualRisk,
+  isFreshness,
+  isHttpUrl,
+  isIsoDate,
+  isSlug,
+  needsFreshnessSchedule,
+} from "../src/lib/content-metadata.js";
 
 const answersDirectory = resolve(
   process.env.ANSWERS_DIR ?? "src/content/answers",
@@ -43,26 +52,14 @@ const answers =
 const errors = [];
 const fail = (answer, message) => errors.push(`${answer.fileName}: ${message}`);
 const slugs = new Set();
-const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
-const hasText = (value) => typeof value === "string" && value.trim().length > 0;
-
 function parseDate(answer, field) {
   const value = answer[field];
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string" || !isoDatePattern.test(value)) {
+  if (!isIsoDate(value)) {
     fail(answer, `${field} must be a valid YYYY-MM-DD date`);
     return undefined;
   }
-
-  const date = new Date(`${value}T00:00:00Z`);
-  if (
-    Number.isNaN(date.valueOf()) ||
-    date.toISOString().slice(0, 10) !== value
-  ) {
-    fail(answer, `${field} must be a valid YYYY-MM-DD date`);
-    return undefined;
-  }
-  return date;
+  return new Date(`${value}T00:00:00Z`);
 }
 
 function countMermaidDiagrams(tree) {
@@ -74,6 +71,31 @@ function countMermaidDiagrams(tree) {
   };
   visit(tree);
   return count;
+}
+
+function countAccessibleTables(tree, source) {
+  let astTables = 0;
+  const visit = (node) => {
+    if (node?.type === "table") astTables++;
+    for (const child of node?.children ?? []) visit(child);
+  };
+  visit(tree);
+  if (astTables) return astTables;
+
+  const lines = source.split(/\r?\n/);
+  const markdownTables = lines.filter((line, index) => {
+    if (index === 0 || index === lines.length - 1) return false;
+    const separator = line.trim();
+    return (
+      /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(separator) &&
+      lines[index - 1].includes("|") &&
+      lines[index + 1].includes("|")
+    );
+  }).length;
+  const htmlTables =
+    source.match(/<table(?:\s|>)[\s\S]*?<th(?:\s|>)[\s\S]*?<\/table>/gi)
+      ?.length ?? 0;
+  return markdownTables + htmlTables;
 }
 
 for (const answer of answers) {
@@ -96,8 +118,7 @@ for (const answer of answers) {
     fail(answer, `Answer body is not valid MDX: ${error.message}`);
   }
 
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(answer.slug ?? ""))
-    fail(answer, "slug must be lowercase kebab-case");
+  if (!isSlug(answer.slug)) fail(answer, "slug must be lowercase kebab-case");
   if (answer.slug !== answer.fileSlug)
     fail(answer, `slug must match filename "${answer.fileSlug}"`);
   if (typeof answer.slug === "string") {
@@ -111,15 +132,7 @@ for (const answer of answers) {
   const reviewBy = parseDate(answer, "reviewBy");
   if (createdAt && revisedAt && revisedAt < createdAt)
     fail(answer, "revisedAt must be no earlier than createdAt");
-  const latestContentDate = revisedAt ?? createdAt;
-  if (latestContentDate && verifiedAt && verifiedAt < latestContentDate)
-    fail(answer, "verifiedAt must be no earlier than the latest content date");
-  if (verifiedAt && reviewBy && reviewBy < verifiedAt)
-    fail(answer, "reviewBy must be no earlier than verifiedAt");
-  if (Boolean(answer.verifiedAt) !== Boolean(answer.reviewBy))
-    fail(answer, "verifiedAt and reviewBy must be provided together");
-
-  if (!["standard", "high"].includes(answer.factualRisk))
+  if (!isFactualRisk(answer.factualRisk))
     fail(answer, "factualRisk must be standard or high");
   if (answer.sources !== undefined && !Array.isArray(answer.sources))
     fail(answer, "sources must be a list of Source Links");
@@ -127,10 +140,8 @@ for (const answer of answers) {
   const validSourceUrls = new Set();
   for (const source of sources) {
     try {
-      const url = new URL(source.url);
-      if (!["http:", "https:"].includes(url.protocol) || !hasText(source.title))
-        throw new Error();
-      validSourceUrls.add(url.href);
+      if (!isHttpUrl(source.url) || !hasText(source.title)) throw new Error();
+      validSourceUrls.add(new URL(source.url).href);
     } catch {
       fail(answer, "each Source Link requires a title and an HTTP(S) URL");
     }
@@ -141,21 +152,32 @@ for (const answer of answers) {
       "high factual risk requires at least two valid, distinct Source Links",
     );
 
-  if (!["stable", "time-sensitive"].includes(answer.freshness))
+  if (!isFreshness(answer.freshness))
     fail(answer, "freshness must be stable or time-sensitive");
-  if (answer.freshness === "time-sensitive") {
+  if (needsFreshnessSchedule(answer.freshness)) {
     if (!answer.verifiedAt || !answer.reviewBy)
       fail(answer, "time-sensitive Answer requires verifiedAt and reviewBy");
+    const latestContentDate = revisedAt ?? createdAt;
+    if (latestContentDate && verifiedAt && verifiedAt < latestContentDate)
+      fail(
+        answer,
+        "verifiedAt must be no earlier than the latest content date",
+      );
+    if (verifiedAt && reviewBy && reviewBy < verifiedAt)
+      fail(answer, "reviewBy must be no earlier than verifiedAt");
   }
 
   const mermaidCount = bodyTree ? countMermaidDiagrams(bodyTree) : 0;
+  const tableCount = bodyTree
+    ? countAccessibleTables(bodyTree, answer.source)
+    : 0;
   if (answer.visuals !== undefined && !Array.isArray(answer.visuals))
     fail(answer, "visuals must be a list of Explanatory Visual metadata");
   const visuals = Array.isArray(answer.visuals) ? answer.visuals : [];
-  if (mermaidCount !== visuals.length)
+  if (mermaidCount > visuals.length + tableCount)
     fail(
       answer,
-      "each Mermaid Explanatory Visual requires one visuals metadata entry",
+      "each Mermaid Explanatory Visual requires visuals metadata or an accessible table alternative",
     );
   for (const visual of visuals) {
     if (!hasText(visual.title) || !hasText(visual.description))

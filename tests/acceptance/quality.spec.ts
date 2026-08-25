@@ -134,6 +134,72 @@ test("resolved theme is stable from first mutation on catalog and direct Answer 
   }
 });
 
+test("explicit Mermaid theme is correct before first paint and before route swap", async ({
+  page,
+}, testInfo) => {
+  const theme = testInfo.project.name === "mobile" ? "light" : "dark";
+  let incomingDiagramSource = "";
+  await page.exposeFunction(
+    "captureIncomingDiagramSource",
+    (source: string) => {
+      incomingDiagramSource = source;
+    },
+  );
+  await page.addInitScript((explicitTheme: string) => {
+    localStorage.setItem("prosto-answers-theme", explicitTheme);
+    const observer = new MutationObserver(() => {
+      const image = document.querySelector<HTMLImageElement>(
+        ".answer-body picture img",
+      );
+      if (!image) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        (
+          window as typeof window & { firstDiagramFrame?: string }
+        ).firstDiagramFrame = image.getAttribute("src") ?? "";
+      });
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }, theme);
+
+  await page.goto("./answers/read-wide-table/");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as typeof window & { firstDiagramFrame?: string })
+            .firstDiagramFrame,
+      ),
+    )
+    .toContain(theme === "dark" ? "mermaid-dark" : "mermaid-0");
+
+  await page.goto("./answers/context-changes-meaning/");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-theme-preference",
+    theme,
+  );
+  await page.evaluate(() => {
+    document.addEventListener(
+      "astro:before-swap",
+      (event) => {
+        const image = event.newDocument.querySelector<HTMLImageElement>(
+          ".answer-body picture img",
+        );
+        void (
+          window as typeof window & {
+            captureIncomingDiagramSource: (source: string) => Promise<void>;
+          }
+        ).captureIncomingDiagramSource(image?.getAttribute("src") ?? "");
+      },
+      { once: true },
+    );
+  });
+  await page.getByRole("link", { name: /Как читать таблицу/ }).click();
+  await expect
+    .poll(() => incomingDiagramSource)
+    .toContain(theme === "dark" ? "mermaid-dark" : "mermaid-0");
+});
+
 test("catalog and Answer Page have no automatically detectable accessibility violations", async ({
   page,
 }) => {
@@ -389,4 +455,83 @@ test("keyboard focus is visible and client navigation works without View Transit
     .getByRole("link", { name: /Почему контекст меняет смысл/ })
     .click();
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+});
+
+test("repeated Answer history interruptions settle on one accessible final route", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("./answers/context-changes-meaning/");
+
+  await page.getByRole("link", { name: /Как читать таблицу/ }).click();
+  await page
+    .getByRole("link", { name: /Почему контекст меняет смысл/ })
+    .click();
+  await page
+    .getByRole("link", { name: /Как сохранить активный поиск/ })
+    .click();
+  await page
+    .getByRole("link", { name: /Почему контекст меняет смысл/ })
+    .click();
+
+  await page.evaluate(() => {
+    (
+      window as typeof window & { interruptedPopstates: number }
+    ).interruptedPopstates = 0;
+    const reverseOnBack = () => {
+      const state = window as typeof window & { interruptedPopstates: number };
+      state.interruptedPopstates++;
+      if (state.interruptedPopstates === 1) history.forward();
+    };
+    addEventListener("popstate", reverseOnBack);
+    history.back();
+  });
+
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as typeof window & { interruptedPopstates: number })
+            .interruptedPopstates,
+      ),
+    )
+    .toBe(2);
+  await expect(page).toHaveURL(/\/answers\/save-search-in-url\/$/);
+  const heading = page.getByRole("heading", {
+    level: 1,
+    name: "Как сохранить активный поиск в адресе страницы?",
+  });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(page.locator('[aria-live="assertive"]')).toContainText(
+    "Как сохранить активный поиск в адресе страницы?",
+  );
+  await expect(page.getByRole("main")).toContainText(
+    "Адрес страницы может хранить поисковую фразу",
+  );
+  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(page.locator("main h1")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation.playState === "running").length,
+      ),
+    )
+    .toBe(0);
+  expect(
+    await page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>("main");
+      if (!main) return true;
+      const style = getComputedStyle(main);
+      return (
+        style.opacity === "0" ||
+        style.visibility === "hidden" ||
+        style.pointerEvents === "none" ||
+        !["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(style.transform)
+      );
+    }),
+  ).toBe(false);
 });
