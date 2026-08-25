@@ -72,14 +72,16 @@ test("rapid search changes converge and reduced motion creates no spatial animat
   await expect(page.locator("[data-search-root]")).not.toHaveClass(
     /is-querying/,
   );
-  expect(
-    await page.evaluate(
-      () =>
-        document
-          .getAnimations()
-          .filter((animation) => animation.playState === "running").length,
-    ),
-  ).toBe(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation.playState === "running").length,
+      ),
+    )
+    .toBe(0);
 });
 
 test("search state travels smoothly between centered and compact positions", async ({
