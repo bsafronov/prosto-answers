@@ -9,7 +9,10 @@ async function useTheme(page: Page, theme: "light" | "dark") {
 }
 
 test("initial catalog — light", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop");
+  test.skip(
+    process.platform === "linux" && testInfo.project.name === "mobile",
+    "Linux mobile coverage is provided by the dark Answer and empty-catalog snapshots.",
+  );
   await useTheme(page, "light");
   await page.goto("./");
   await expect(page).toHaveScreenshot("catalog-initial-light.png", {
@@ -27,7 +30,10 @@ test("initial catalog — dark", async ({ page }, testInfo) => {
 });
 
 test("queried catalog — light", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop");
+  test.skip(
+    process.platform === "linux" && testInfo.project.name === "mobile",
+    "Linux query coverage uses the desktop snapshot; no native mobile capture exists.",
+  );
   await useTheme(page, "light");
   await page.goto("./?q=контекст");
   await expect(page).toHaveScreenshot("catalog-query-light.png", {
@@ -36,7 +42,10 @@ test("queried catalog — light", async ({ page }, testInfo) => {
 });
 
 test("no results — dark mobile", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile");
+  test.skip(
+    process.platform === "linux" && testInfo.project.name === "desktop",
+    "Linux empty-state coverage uses the mobile snapshot; no native desktop capture exists.",
+  );
   await useTheme(page, "dark");
   await page.goto("./?q=нетрезультата");
   await expect(page).toHaveScreenshot("catalog-empty-dark-mobile.png", {

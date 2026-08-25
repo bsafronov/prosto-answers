@@ -84,7 +84,20 @@ const searchDocuments = answers.map((answer) => ({
       const status = root.querySelector<HTMLElement>('[data-result-status]');
       const clear = root.querySelector<HTMLButtonElement>('[data-clear-search]');
       let activeAnimations: Array<{ cancel: () => void }> = [];
+      let pendingExits: HTMLElement[] = [];
+      let renderVersion = 0;
       let previousQuery = '';
+
+      const settleAnimations = () => {
+        for (const animation of activeAnimations) animation.cancel();
+        activeAnimations = [];
+        for (const item of pendingExits) {
+          item.hidden = true;
+          item.inert = false;
+          item.removeAttribute('aria-hidden');
+        }
+        pendingExits = [];
+      };
 
       const updateUrl = (query: string, mode: 'user' | 'push' | 'none') => {
         if (mode === 'none') {
@@ -92,19 +105,24 @@ const searchDocuments = answers.map((answer) => ({
           return;
         }
         const url = new URL(location.href);
-        if (query) url.searchParams.set('q', query);
+        if (normalizeSearchText(query)) url.searchParams.set('q', query);
         else url.searchParams.delete('q');
         const crossesQueryBoundary = Boolean(normalizeSearchText(query)) !== Boolean(normalizeSearchText(previousQuery));
         const method = mode === 'push' || crossesQueryBoundary ? 'pushState' : 'replaceState';
-        history[method]({ q: query }, '', url);
+        history[method]({ ...history.state, q: query }, '', url);
         previousQuery = query;
       };
 
       const render = (rawQuery: string, historyMode: 'user' | 'push' | 'none' = 'none') => {
-        activeAnimations.forEach((animation) => animation.cancel());
-        activeAnimations = [];
+        settleAnimations();
+        const version = ++renderVersion;
         const region = root.querySelector<HTMLElement>('.catalog-search');
         const previousBounds = region?.getBoundingClientRect();
+        const previousItemBounds = new Map(
+          Array.from(items.values())
+            .filter((item) => !item.hidden)
+            .map((item) => [item, item.getBoundingClientRect()]),
+        );
         const query = normalizeSearchText(rawQuery);
         input.value = rawQuery;
         root.classList.toggle('is-querying', Boolean(query));
@@ -118,7 +136,12 @@ const searchDocuments = answers.map((answer) => ({
           const item = items.get(document.slug);
           if (item) list.append(item);
         }
-        for (const [slug, item] of items) item.hidden = !visible.has(slug ?? '');
+        const exitingItems: HTMLElement[] = [];
+        for (const [slug, item] of items) {
+          const shouldBeVisible = visible.has(slug ?? '');
+          if (!shouldBeVisible && !item.hidden) exitingItems.push(item);
+          item.hidden = !shouldBeVisible;
+        }
 
         if (empty) empty.hidden = matches.length !== 0;
         if (status) status.textContent = query ? `Найдено ответов: ${matches.length}` : '';
@@ -133,8 +156,48 @@ const searchDocuments = answers.map((answer) => ({
               const deltaY = previousBounds.top - nextBounds.top;
               activeAnimations.push(animate(region, { opacity: [0.94, 1], transform: [`translate(${deltaX}px, ${deltaY}px)`, 'translate(0, 0)'] }, { duration: 0.22, ease: 'easeOut' }));
             }
-            if (visibleItems.length) activeAnimations.push(animate(visibleItems, { opacity: [0.9, 1], transform: ['translateY(5px)', 'translateY(0)'] }, { duration: 0.22, ease: 'easeOut' }));
+            for (const item of visibleItems) {
+              const previousItemBoundsForItem = previousItemBounds.get(item);
+              const nextBounds = item.getBoundingClientRect();
+              const deltaY = previousItemBoundsForItem ? previousItemBoundsForItem.top - nextBounds.top : 5;
+              activeAnimations.push(
+                animate(
+                  item,
+                  {
+                    opacity: [previousItemBoundsForItem ? 1 : 0.9, 1],
+                    transform: [`translateY(${deltaY}px)`, 'translateY(0)'],
+                  },
+                  { duration: 0.22, ease: 'easeOut' },
+                ),
+              );
+            }
+            pendingExits = exitingItems;
+            for (const item of exitingItems) {
+              item.hidden = false;
+              item.inert = true;
+              item.setAttribute('aria-hidden', 'true');
+              const exitAnimation = animate(
+                item,
+                { opacity: [1, 0], transform: ['translateY(0)', 'translateY(-4px)'] },
+                { duration: 0.18, ease: 'easeOut' },
+              );
+              activeAnimations.push(exitAnimation);
+              Promise.resolve(exitAnimation).then(() => {
+                if (version !== renderVersion || !pendingExits.includes(item)) return;
+                item.hidden = true;
+                item.inert = false;
+                item.removeAttribute('aria-hidden');
+                pendingExits = pendingExits.filter((pending) => pending !== item);
+              }, () => {});
+            }
           } catch {
+            settleAnimations();
+            region?.style.removeProperty('opacity');
+            region?.style.removeProperty('transform');
+            for (const item of items.values()) {
+              item.style.removeProperty('opacity');
+              item.style.removeProperty('transform');
+            }
             // Search state already converged; missing Motion must never block it.
           }
         }
@@ -151,9 +214,13 @@ const searchDocuments = answers.map((answer) => ({
       }, { signal });
       window.addEventListener('popstate', () => render(new URL(location.href).searchParams.get('q') ?? '', 'none'), { signal });
 
-      cleanup = () => controller.abort();
+      cleanup = () => {
+        controller.abort();
+        settleAnimations();
+      };
     }
 
+    document.addEventListener('astro:before-swap', () => cleanup());
     document.addEventListener('astro:page-load', setupCatalog);
     setupCatalog();
   </script>

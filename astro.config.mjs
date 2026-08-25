@@ -13,6 +13,19 @@ function rehypeFocusableOverflow() {
       ) {
         node.properties ??= {};
         node.properties.tabIndex = 0;
+        const mermaidImage =
+          node.tagName === "picture" &&
+          node.children?.find(
+            (child) =>
+              child?.type === "element" &&
+              child.tagName === "img" &&
+              String(child.properties?.id ?? "").startsWith("mermaid-"),
+          );
+        if (mermaidImage) {
+          mermaidImage.properties ??= {};
+          mermaidImage.properties.alt =
+            "Схема. Текстовое описание приведено после ответа.";
+        }
       }
       for (const child of node?.children ?? []) visit(child);
     };
@@ -26,6 +39,7 @@ const contentPlugins = [
 ];
 
 export default defineConfig({
+  output: "static",
   site: "https://bsafronov.github.io",
   base: "/prosto-answers",
   trailingSlash: "always",

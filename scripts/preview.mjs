@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 
 const host = "127.0.0.1";
-const port = 4321;
+const port = Number(process.env.TEST_PORT ?? 4321);
 const publicBase = "/prosto-answers";
 const outputDirectory = resolve("dist");
 const contentTypes = {
